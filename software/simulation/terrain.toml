@@ -1,0 +1,131 @@
+# Disposition du terrain, en POUCES et en degrés.
+#
+# Les cotes des stations viennent du cahier de construction. Leurs POSITIONS sont celles
+# de la figure 1 du cahier, qui n'est PAS la disposition finale : celle-ci sera donnée au
+# début de la dernière période Machine. Il suffira alors de changer les nombres ici, le
+# terrain est refait tout seul au prochain lancement de simuler.py.
+#
+# Mesuré sur la figure 1 (calage à 2 pixels près), puis corrigé là où elle contredit la page 8 :
+#   - chaque station doit être accessible à un robot de 1 x 1 x 1 pi : le couloir derrière les
+#     étagères de la section 1 passe de 9,6 à 12,4 po, celui de l'imprimante à 12,2 po ;
+#   - l'imprimante est adossée au mur du fond (zone permise de la figure 3) ;
+#   - chaque section a un distributeur de 3 po et un de 6 po : celui de 6 po de la section 2
+#     n'est pas dessiné, il est SUPPOSÉ ici en miroir de celui de la section 1.
+#
+#   x : distance depuis le côté des bacs d'expédition (0 à 96)
+#   y : distance depuis le bord extérieur de la section 1 (0 à 108)
+#         section 1 : 0 à 48      rivière : 48 à 60      section 2 : 60 à 108
+#   angle : où regarde la façade de la station
+#         0 = vers les bacs   90 = vers le départ 2   180 = vers le fond   270 = vers le départ 1
+#
+#          fond (x = 96)
+#      +-----------+--+-----------+
+#      | section 1 |r | section 2 |
+#      |           |i |           |
+#      |D1         |v |         D2|
+#      +-----bacs--+--+--bacs-----+   x = 0
+#     y=0         48  60        108
+
+[zones]
+# Hauteur de la surface où reposent les ballots et les poches. Le cahier du défi dit 3,75 ;
+# le plan de construction (pages 80 et 81) donne 3,75 pour le DESSOUS d'une planche de 1,5,
+# donc 5,25 pour la surface, au ras du muret. À faire confirmer par le comité.
+surface_po = 5.25
+
+[ressources]
+ballots = 24          # réguliers
+ballots_metal = 6
+poches = 20
+
+# Au-dessus de la rivière : ballots du côté de la section 1, rouleaux du côté de la section 2.
+# Position du bout « ballots » de la machine.
+[machine_a_papier]
+x = 20.0
+y = 43.0
+
+[four]
+x = 24.0
+y = 86.0
+angle = 0
+
+[melangeur]
+x = 69.6
+y = 84.6
+angle = 315
+
+[imprimante]
+x = 88.5
+y = 29.9
+angle = 0
+
+# grand : cartouches à 6 po, petit : à 3 po. Un de chaque par section.
+[[distributeur]]
+taille = "grand"
+x = 9.0
+y = 38.0
+angle = 270
+
+[[distributeur]]
+taille = "petit"
+x = 49.0
+y = 5.5
+angle = 180
+
+[[distributeur]]   # position supposée
+taille = "grand"
+x = 9.0
+y = 70.0
+angle = 90
+
+[[distributeur]]
+taille = "petit"
+x = 89.5
+y = 102.6
+angle = 0
+
+# Étagères de 10 x 3,5 x 8 po : x et y du centre. angle 0 = en travers du terrain (longueur
+# selon y), 90 = dans la longueur (selon x). Le cahier en annonce de 6 à 10.
+[[etagere]]
+x = 44.0
+y = 6.3
+angle = 0
+
+[[etagere]]
+x = 51.3
+y = 14.2
+angle = 90
+
+[[etagere]]
+x = 61.4
+y = 14.2
+angle = 90
+
+[[etagere]]
+x = 71.5
+y = 33.1
+angle = 0
+
+[[etagere]]
+x = 71.5
+y = 43.0
+angle = 0
+
+[[etagere]]
+x = 48.0
+y = 65.1
+angle = 0
+
+[[etagere]]
+x = 48.0
+y = 75.2
+angle = 0
+
+[[etagere]]
+x = 48.0
+y = 85.3
+angle = 0
+
+[[etagere]]
+x = 45.0
+y = 91.9
+angle = 90

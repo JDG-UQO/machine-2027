@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+# Mesures de la radio, propres à chaque ordinateur (identifier_canaux.py)
+canaux.json
+# Refaits au lancement de simuler.py
+urdf/base_roulante.urdf
+urdf/chariot.urdf
+urdf/robot_complet.urdf
+urdf/terrain.urdf
+urdf/meshes_*/

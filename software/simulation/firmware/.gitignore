@@ -1,0 +1,4 @@
+.pio/
+.vscode/
+# Mot de passe du réseau : ne jamais publier.
+include/WifiSecrets.h

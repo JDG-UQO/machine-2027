@@ -1,0 +1,65 @@
+# Réglages de la simulation.
+
+[radio]
+# Canal de chaque commande et sa plage en microsecondes, mesurés sur la RadioMaster T8L de
+# l'équipe. mini = au repos, à gauche, en bas ou en position 1 ; maxi = à l'autre bout.
+# Autre radio ou autre mappage : `identifier_canaux.py` refait les mesures et les écrit dans
+# canaux.json, propre à chaque ordinateur, qui a priorité sur cette section.
+droit_horizontal  = { canal = 1, mini = 988, centre = 1500, maxi = 2012 }
+droit_vertical    = { canal = 2, mini = 991, centre = 1500, maxi = 2009 }
+gauche_horizontal = { canal = 4, mini = 990, centre = 1500, maxi = 2010 }
+SA = { canal = 6, mini = 999, centre = 1500, maxi = 2000 }
+SB = { canal = 7, mini = 2001, centre = 1500, maxi = 999 }
+SC = { canal = 8, mini = 1000, centre = 1500, maxi = 2000 }
+SD = { canal = 9, mini = 999, centre = 1500, maxi = 2000 }
+SE = { canal = 5, mini = 2000, centre = 1500, maxi = 999 }
+S1 = { canal = 10, mini = 1000, centre = 1500, maxi = 2000 }
+
+[liaison]
+port_wifi = 4210
+delai_radio_s = 0.2   # récepteur ELRS muet : Arrêt
+delai_carte_s = 0.5   # plus rien de la carte (USB débranché, Wi-Fi perdu) : Arrêt
+
+[clavier]
+molette_depart = 0.6  # position de S1 au lancement, de 0 à 1
+molette_pas = 0.1     # par appui sur + ou -
+
+[manches]
+zone_morte = 0.08
+rampe_s = 0.2         # de l'arrêt à la vitesse maximale
+molette_min = 0.20    # S1 au minimum : 20 % de la vitesse maximale
+
+# Chariot élévateur. Vitesses provisoires, à remplacer par les mesures sur le robot.
+[chariot]
+course_levage_mm = 200
+course_sortie_mm = 80
+rayon_levage_mm = 44
+vitesse_levage_mm_s = 100
+vitesse_sortie_mm_s = 60
+vitesse_poignet_deg_s = 120
+
+[pince]
+ouverture_mm = [3.0, 95.0]
+rayon_pignon_mm = 16.0  # deux crémaillères, 32 mm d'ouverture par radian
+vitesse_lente_mm_s = 10
+vitesse_rapide_mm_s = 40
+duree_lente_s = 0.3   # vitesse lente jusqu'ici...
+duree_rapide_s = 0.8  # ...puis accélération jusqu'à la vitesse rapide ici
+
+[base]
+# "mecanum" : le manche gauche horizontal déplace la base de côté.
+# "differentiel" : cet axe est ignoré.
+type = "mecanum"
+vitesse_max_m_s = 0.8          # à confirmer par l'équipe base roulante
+vitesse_laterale_max_m_s = 0.6
+rotation_max_deg_s = 120
+# Ce que la simulation lit dans l'URDF de la base (voir README.md, « Remplacer la base »).
+urdf = "urdf/base_roulante.urdf"
+support_bras = "support_bras"  # repère au pied du mât
+roue_diametre_m = 0.060
+roues = { avant_gauche = "axe_avant_gauche", avant_droite = "axe_avant_droite", arriere_gauche = "axe_arriere_gauche", arriere_droite = "axe_arriere_droite" }
+
+[simulation]
+images_par_s = 120
+pas_par_image = 2      # physique à 240 Hz
+anticrenelage = 8      # échantillons par pixel : 2, 4 ou 8 (baisser si l'affichage ralentit)
