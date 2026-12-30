@@ -10,12 +10,12 @@ import numpy as np
 import pyglet
 from genesis.vis.viewer_plugins import ViewerPlugin
 
-from commande import ARRET, BRAS, CONDUITE
+from commande import ARRET, BRAS, CONDUITE, NOMS_PROFILS
 
 COULEURS = {CONDUITE: (72, 165, 255), BRAS: (255, 158, 52), ARRET: (236, 78, 70)}
 BLANC, GRIS, PANNEAU = (240, 243, 247, 255), (158, 168, 180, 255), (16, 19, 24)
 POLICE = ("Ubuntu Sans", "Ubuntu", "Segoe UI", "Helvetica Neue", "DejaVu Sans")
-AIDE = "Retour arrière : recommencer   ·   souris et molette : caméra   ·   Z : vue d'origine   ·   F11 : plein écran"
+AIDE = "Échap / Retour arrière : recommencer   ·   F1 : Mode Christ/Toni   ·   Z : vue   ·   F11 : plein écran"
 
 
 class Camera(ViewerPlugin):
@@ -143,8 +143,10 @@ class Tableau(ViewerPlugin):
             radio += f"   ·   qualité {trame.lq} %   ·   {trame.rssi} dBm"
         aide = getattr(liaison, "aide", lambda mode: [])(consigne.mode)
         degres = lambda v: f"{round(math.degrees(v)) + 0:+d}°"
+        profil = NOMS_PROFILS.get(consigne.profil, consigne.profil)
         self.contenu = dict(
-            mode=consigne.mode + ("   transport" if consigne.transport else ""), couleur=COULEURS[consigne.mode],
+            mode=f"{consigne.mode}   ·   {profil}" + ("   ·   transport" if consigne.transport else ""),
+            couleur=COULEURS[consigne.mode],
             radio=f"{liaison.nom} : {radio}   ·   {images_s:.0f} images/s", message=message, aide=[*aide, AIDE],
             cases=[("Avance", f"{consigne.vx + 0:+.2f} m/s"), ("Latéral", f"{consigne.vy + 0:+.2f} m/s"),
                    ("Rotation", f"{degres(consigne.wz)}/s"), ("Vitesse", f"{consigne.molette:.0%}"),

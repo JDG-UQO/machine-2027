@@ -9,13 +9,13 @@ import tomllib
 import numpy as np
 
 import terrain
-from commande import charger_config
+from commande import TONI, charger_config
 from simuler import Simulation
 
 
 def essai(section):
     config = charger_config()
-    sim = Simulation(config, fenetre=False, section=section)
+    sim = Simulation(config, fenetre=False, section=section, profil=TONI)
     canaux = [1500] * 16
 
     def tenir(secondes, **commandes):

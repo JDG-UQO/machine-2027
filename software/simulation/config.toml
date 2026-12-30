@@ -7,6 +7,7 @@
 # canaux.json, propre à chaque ordinateur, qui a priorité sur cette section.
 droit_horizontal  = { canal = 1, mini = 988, centre = 1500, maxi = 2012 }
 droit_vertical    = { canal = 2, mini = 991, centre = 1500, maxi = 2009 }
+gauche_vertical   = { canal = 3, mini = 988, centre = 1500, maxi = 2012 }
 gauche_horizontal = { canal = 4, mini = 990, centre = 1500, maxi = 2010 }
 SA = { canal = 6, mini = 999, centre = 1500, maxi = 2000 }
 SB = { canal = 7, mini = 2001, centre = 1500, maxi = 999 }

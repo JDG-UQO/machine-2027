@@ -1,11 +1,16 @@
 """Mappage de la radio : canaux reçus -> consignes de la base et du bras.
 
-Mappage de la RadioMaster T8L (voir docs/commande_conduite.jpg et docs/commande_bras.jpg).
+Deux profils de pilotage commutables à la volée (F1 dans le simulateur) :
+- Mode Christ (par défaut) : SE = 0 Roues / SE = 1 Bras, S1 = pince,
+  Roues : Droit Y avance, Droit X transiter, Gauche X tourner ;
+  Bras  : Gauche Y élévateur, Droit Y extension.
+- Mode Toni (commandes d'origine) : SB = Conduite / Bras / Arrêt, S1 = vitesse 20–100 %,
+  SA/SD = pince, SE = pose de transport, SC = poignet ;
+  Conduite : Droit Y avance, Droit X tourner, Gauche X transiter ;
+  Bras     : Droit Y élévateur, Gauche X sortie.
+
 Aucun lien avec Genesis ni avec la carte : la même logique pourra être portée telle quelle
 sur le microcontrôleur du robot.
-
-    commande = Commande(config, carte)
-    consigne = commande.avancer(canaux_us, dt)   # canaux_us = None : signal perdu
 """
 
 import json
@@ -17,9 +22,12 @@ from pathlib import Path
 ICI = Path(__file__).parent
 
 CONDUITE, BRAS, ARRET = "CONDUITE", "BRAS", "ARRET"
-MODES = (CONDUITE, BRAS, ARRET)  # positions 1, 2 et 3 de SB
+MODES_TONI = (CONDUITE, BRAS, ARRET)  # positions 1, 2 et 3 de SB en Mode Toni
+CHRIST, TONI = "CHRIST", "TONI"
+PROFILS = (CHRIST, TONI)
+NOMS_PROFILS = {CHRIST: "Mode Christ", TONI: "Mode Toni"}
 ARTICULATIONS = ("levage", "sortie", "poignet")
-AXES = ("droit_vertical", "droit_horizontal", "gauche_horizontal")
+AXES = ("droit_vertical", "droit_horizontal", "gauche_horizontal", "gauche_vertical")
 
 US_MIN, US_CENTRE, US_MAX = 988, 1500, 2011
 
@@ -71,10 +79,11 @@ def charger_carte(config):
 @dataclass
 class Consigne:
     mode: str = ARRET
+    profil: str = CHRIST
     signal: bool = False
     neutre_attendu: bool = True
     transport: bool = False
-    molette: float = 0.2
+    molette: float = 1.0
     # Base, dans son propre repère : avance (m/s), latéral vers la gauche (m/s),
     # rotation antihoraire (rad/s).
     vx: float = 0.0
@@ -92,9 +101,10 @@ def _vers(valeur, cible, pas):
 
 
 class Commande:
-    def __init__(self, config, carte):
+    def __init__(self, config, carte, profil=CHRIST):
         manches, chariot, pince, base = (config[c] for c in ("manches", "chariot", "pince", "base"))
         self.carte = carte
+        self.profil = profil
         self.zone_morte = manches["zone_morte"]
         self.rampe = manches["rampe_s"]
         self.molette_min = manches["molette_min"]
@@ -110,11 +120,11 @@ class Commande:
         self.transport = {"levage": hauteur / 2, "sortie": 0.0}
         self.positions = dict(self.transport, poignet=0.0)
         self.vitesses = dict.fromkeys(ARTICULATIONS, 0.0)
-        self.cibles = {}  # mouvements « en position » en cours : SC (poignet) et SE
+        self.cibles = {}  # mouvements « en position » en cours : SC (poignet) et SE (transport en Mode Toni)
 
         self.pince = pince
         self.ouverture = pince["ouverture_mm"][0]
-        self.appui = 0.0  # durée d'appui sur SA (ouvrir) ou SD (fermer)
+        self.appui = 0.0  # durée d'appui sur SA (ouvrir) ou SD (fermer) en Mode Toni
         self.sens_pince = 0
 
         self.base_max = (
@@ -129,10 +139,29 @@ class Commande:
         self.en_transport = False
         self.sc = self.se = None  # None : position à lire sans rien déplacer
 
+    def definir_profil(self, profil):
+        """Bascule entre Mode Christ et Mode Toni sans à-coup."""
+        if profil not in PROFILS:
+            raise ValueError(f"Profil inconnu : {profil}")
+        if profil != self.profil:
+            self.profil = profil
+            self.neutre_attendu = True
+            self.cibles.clear()
+            self.en_transport = False
+            self.sc = self.se = None
+            self.appui = 0.0
+            self.sens_pince = 0
+
     def avancer(self, canaux, dt):
         """Avance de `dt` secondes. `canaux` : 16 valeurs en µs, ou None sans signal."""
         signal = canaux is not None
-        mode = MODES[self.carte["SB"].position(canaux)] if signal else ARRET
+        if not signal:
+            mode = ARRET
+        elif self.profil == TONI:
+            mode = MODES_TONI[self.carte["SB"].position(canaux)]
+        else:
+            mode = BRAS if self.carte["SE"].actif(canaux) else CONDUITE
+
         if mode != self.mode:
             self.mode = mode
             self.neutre_attendu = True
@@ -140,10 +169,11 @@ class Commande:
             self.en_transport = False
 
         axes = dict.fromkeys(AXES, 0.0)
-        molette = self.molette_min
+        molette = self.molette_min if self.profil == TONI else 1.0
         if signal:
             axes = {a: self._vitesse_manche(self.carte[a].axe(canaux)) for a in AXES}
-            molette += (1 - self.molette_min) * self.carte["S1"].course(canaux)
+            if self.profil == TONI:
+                molette += (1 - self.molette_min) * self.carte["S1"].course(canaux)
             if not any(axes.values()):
                 self.neutre_attendu = False  # règle 2
             if self.neutre_attendu or mode == ARRET:
@@ -154,9 +184,12 @@ class Commande:
 
         self._avancer_base(axes, molette, dt)
         self._avancer_bras(axes, molette, dt)
-        self._avancer_pince(canaux if mode != ARRET else None, dt)
+        if self.profil == TONI:
+            self._avancer_pince_toni(canaux if mode != ARRET else None, dt)
+        else:
+            self._avancer_pince_christ(canaux if mode == BRAS else None, dt)
         return Consigne(
-            mode=mode, signal=signal, neutre_attendu=self.neutre_attendu,
+            mode=mode, profil=self.profil, signal=signal, neutre_attendu=self.neutre_attendu,
             transport=self.en_transport, molette=molette,
             vx=self.base[0], vy=self.base[1], wz=self.base[2],
             positions=dict(self.positions), vitesses=dict(self.vitesses),
@@ -170,12 +203,13 @@ class Commande:
         return math.copysign(depassement / (1 - self.zone_morte), course)
 
     def _interrupteurs(self, canaux, mode):
-        """SC et SE agissent quand ils changent, jamais selon leur état (règle 3)."""
-        sc, se = self.carte["SC"].position(canaux), self.carte["SE"].actif(canaux)
+        """SC (poignet) et, en Mode Toni, SE (transport) agissent au changement d'état."""
+        sc = self.carte["SC"].position(canaux)
+        se = self.carte["SE"].actif(canaux)
         if mode != ARRET:
             if self.sc is not None and sc != self.sc:
                 self.cibles["poignet"] = math.radians((-90, 0, 90)[sc])
-            if self.se is not None and se != self.se:
+            if self.profil == TONI and self.se is not None and se != self.se:
                 self.cibles.update(self.transport)
                 self.en_transport = True
         self.sc, self.se = sc, se
@@ -183,16 +217,22 @@ class Commande:
     def _avancer_base(self, axes, molette, dt):
         voulu = (0.0, 0.0, 0.0)
         if self.mode == CONDUITE:
-            # Manche à droite = à droite : négatif en x avant, y gauche, z haut.
-            voulu = (axes["droit_vertical"], -axes["gauche_horizontal"], -axes["droit_horizontal"])
+            if self.profil == TONI:
+                voulu = (axes["droit_vertical"], -axes["gauche_horizontal"], -axes["droit_horizontal"])
+            else:
+                voulu = (axes["droit_vertical"], -axes["droit_horizontal"], -axes["gauche_horizontal"])
         for i, maxi in enumerate(self.base_max):
             self.base[i] = _vers(self.base[i], voulu[i] * molette * maxi, maxi * dt / self.rampe)
 
     def _avancer_bras(self, axes, molette, dt):
         voulu = dict.fromkeys(ARTICULATIONS, 0.0)
         if self.mode == BRAS:
-            voulu["levage"] = axes["droit_vertical"]
-            voulu["sortie"] = axes["gauche_horizontal"]
+            if self.profil == TONI:
+                voulu["levage"] = axes["droit_vertical"]
+                voulu["sortie"] = axes["gauche_horizontal"]
+            else:
+                voulu["levage"] = axes["gauche_vertical"]
+                voulu["sortie"] = axes["droit_vertical"]
             if self.en_transport and any(voulu.values()):
                 for j in self.transport:
                     self.cibles.pop(j, None)
@@ -221,8 +261,16 @@ class Commande:
         if self.en_transport and not self.cibles.keys() & self.transport.keys():
             self.en_transport = False
 
-    def _avancer_pince(self, canaux, dt):
-        """Un appui bref fait un petit pas, un appui long accélère."""
+    def _avancer_pince_christ(self, canaux, dt):
+        """Mode Christ : S1 (molette) règle directement l'ouverture de la pince en mode Bras."""
+        if canaux is None:
+            return
+        bas, haut = self.pince["ouverture_mm"]
+        cible = bas + self.carte["S1"].course(canaux) * (haut - bas)
+        self.ouverture = _vers(self.ouverture, cible, self.pince["vitesse_rapide_mm_s"] * dt)
+
+    def _avancer_pince_toni(self, canaux, dt):
+        """Mode Toni : SA (ouvrir) / SD (fermer), appui bref lent puis accélération."""
         sens = 0
         if canaux is not None:
             sens = int(self.carte["SA"].actif(canaux)) - int(self.carte["SD"].actif(canaux))

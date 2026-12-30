@@ -17,7 +17,7 @@ from genesis.vis.keybindings import Key, Keybind
 import chariot
 import terrain
 from affichage import Camera, Tableau
-from commande import ARRET, Commande, charger_carte, charger_config
+from commande import ARRET, CHRIST, NOMS_PROFILS, TONI, Commande, charger_carte, charger_config
 from clavier import Clavier
 from emetteur_test import Demo
 from liaison import ajouter_options, ouvrir, ports_usb
@@ -34,9 +34,10 @@ def lisser_les_bords(echantillons):
 
 
 class Simulation:
-    def __init__(self, config, fenetre=True, gpu=False, section=1):
+    def __init__(self, config, fenetre=True, gpu=False, section=1, profil=CHRIST):
         self.config = config
         self.carte = charger_carte(config)
+        self.profil = profil
         reglages = config["simulation"]
         self.image = 1 / reglages["images_par_s"]
         self.pas = reglages["pas_par_image"]
@@ -49,8 +50,15 @@ class Simulation:
         # qu'à l'affichage (voir README.md, « Fluidité »).
         gs.init(backend=gs.gpu if gpu else gs.cpu, logging_level="error")
         self.scene = gs.Scene(
-            sim_options=gs.options.SimOptions(dt=self.dt),
-            rigid_options=gs.options.RigidOptions(noslip_iterations=5),
+            sim_options=gs.options.SimOptions(dt=self.dt, substeps=2),
+            rigid_options=gs.options.RigidOptions(
+                iterations=50,
+                noslip_iterations=10,
+                constraint_timeconst=0.008,
+                enable_torsional_friction=True,
+                enable_rolling_friction=True,
+                box_box_detection=True,
+            ),
             viewer_options=gs.options.ViewerOptions(
                 res=(1600, 900), refresh_rate=reglages["images_par_s"], realtime_factor=None, run_in_thread=False,
                 camera_fov=42, enable_help_text=False,
@@ -71,19 +79,35 @@ class Simulation:
         retablir()
         self.robot = Robot(entite, config, terrain.depart(section))
         self._recommencer = False
+        self._basculer_profil = False
         self.recommencer()
         if fenetre:
             self.scene.viewer.register_keybinds(
                 Keybind("recommencer", Key.BACKSPACE, callback=lambda: setattr(self, "_recommencer", True)),
+                Keybind("basculer_profil", Key.F1, callback=lambda: setattr(self, "_basculer_profil", True)),
                 Keybind("plein_ecran", Key.F11, callback=self._plein_ecran))
+            # Intercepte Échap avant pyglet pour réinitialiser au lieu de fermer la fenêtre.
+            def _intercepter_echap(symbol, modifiers):
+                if symbol == pyglet.window.key.ESCAPE:
+                    self._recommencer = True
+                    return pyglet.event.EVENT_HANDLED
+                return None
+            self.camera.viewer.push_handlers(on_key_press=_intercepter_echap)
 
     def _plein_ecran(self):
         fenetre = self.camera.viewer
         fenetre.set_fullscreen(not fenetre.fullscreen)
 
+    def basculer_profil(self, liaison=None):
+        self.profil = TONI if self.profil == CHRIST else CHRIST
+        self.commande.definir_profil(self.profil)
+        if isinstance(liaison, Clavier):
+            liaison.definir_profil(self.profil, self.consigne.ouverture_mm)
+        print(f"Profil actif : {NOMS_PROFILS[self.profil]}", flush=True)
+
     def recommencer(self):
         self.scene.reset()
-        self.commande = Commande(self.config, self.carte)
+        self.commande = Commande(self.config, self.carte, profil=self.profil)
         self.consigne = self.commande.avancer(None, self.dt)
         self.robot.placer(self.consigne)
         self.etat = self.robot.etat()
@@ -163,6 +187,9 @@ def main():
     try:
         while time.perf_counter() - debut < args.duree and (viewer is None or viewer.is_alive()):
             avant = time.perf_counter()
+            if simulation._basculer_profil:
+                simulation._basculer_profil = False
+                simulation.basculer_profil(liaison)
             consigne = simulation.avancer(liaison.canaux())
             if viewer is not None:
                 simulation.montrer(liaison, images_s)

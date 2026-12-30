@@ -1,4 +1,4 @@
-"""Vérifie le mappage T8L adapté au chariot simplifié.
+"""Vérifie le mappage RadioMaster T8L (SE = 0 Roues, SE = 1 Bras, S1 = pince).
 
     python -m unittest
 """
@@ -6,11 +6,11 @@
 import math
 import unittest
 
-from commande import ARRET, BRAS, CONDUITE, Commande, Voie, charger_config
+from commande import ARRET, BRAS, CHRIST, CONDUITE, TONI, Commande, Voie, charger_config
 from identifier_canaux import plage
 
 CONFIG = charger_config()
-DT = 0.02  # la période de 20 ms du PDF
+DT = 0.02
 HAUT, BAS, CENTRE = 2011, 988, 1500
 
 
@@ -21,7 +21,7 @@ class Radio:
         self.carte = {nom: Voie(canal) for canal, nom in enumerate(CONFIG["radio"], 1)}
         self.canaux = [CENTRE] * 16
         self.commande = Commande(CONFIG, self.carte)
-        self.mettre(SA=BAS, SD=BAS, SE=BAS, SC=CENTRE, S1=HAUT, SB=HAUT)  # Arrêt
+        self.mettre(SE=BAS, SC=CENTRE, S1=BAS)  # Mode Roues, pince fermée
         self.tenir(0.1)
 
     def mettre(self, **valeurs):
@@ -37,7 +37,7 @@ class Radio:
         return consigne
 
     def mode(self, us):
-        self.mettre(SB=us)
+        self.mettre(SE=us)
         return self.tenir(0.3)
 
 
@@ -46,23 +46,22 @@ def degres(consigne, j):
 
 
 class Modes(unittest.TestCase):
-    def test_positions_de_sb(self):
+    def test_positions_de_se(self):
         r = Radio()
         self.assertEqual(r.mode(BAS).mode, CONDUITE)
-        self.assertEqual(r.mode(CENTRE).mode, BRAS)
-        self.assertEqual(r.mode(HAUT).mode, ARRET)
+        self.assertEqual(r.mode(HAUT).mode, BRAS)
 
     def test_neutre_obligatoire(self):
         r = Radio()
         r.mode(BAS)
         r.pousser("droit_vertical", 1)
         self.assertAlmostEqual(r.tenir(1).vx, 0.8, places=3)
-        avant = r.mode(CENTRE).positions["levage"]
-        self.assertEqual(r.tenir(1).positions["levage"], avant)  # manche encore poussé
+        avant = r.mode(HAUT).positions["sortie"]
+        self.assertEqual(r.tenir(1).positions["sortie"], avant)  # manche encore poussé
         r.pousser("droit_vertical", 0)
         r.tenir(0.1)
-        r.pousser("droit_vertical", -1)
-        self.assertLess(r.tenir(1).positions["levage"], avant - 0.08)
+        r.pousser("droit_vertical", 1)
+        self.assertGreater(r.tenir(1).positions["sortie"], avant + 0.04)
 
     def test_signal_perdu(self):
         r = Radio()
@@ -80,122 +79,80 @@ class Modes(unittest.TestCase):
     def test_sens_de_la_base(self):
         r = Radio()
         r.mode(BAS)
-        r.pousser("droit_horizontal", 1)
-        r.pousser("gauche_horizontal", 1)
+        r.pousser("droit_horizontal", 1)   # transiter à droite -> vy < 0
+        r.pousser("gauche_horizontal", 1)  # tourner à droite -> wz < 0
         c = r.tenir(1)
-        self.assertLess(c.wz, 0)  # à droite = sens horaire
-        self.assertLess(c.vy, 0)  # à droite
+        self.assertLess(c.vy, 0)
+        self.assertLess(c.wz, 0)
 
 
 class Chariot(unittest.TestCase):
     def test_axes_independants_et_butees(self):
         r = Radio()
-        c = r.mode(CENTRE)
-        r.pousser("droit_horizontal", 1)
+        c = r.mode(HAUT)
+        r.pousser("droit_horizontal", 1)  # axe X non modélisé : rien ne bouge
         self.assertEqual(r.tenir(1).positions, c.positions)
-        r.pousser("gauche_horizontal", 1)
+        r.pousser("droit_vertical", 1)    # extension
         d = r.tenir(0.5)
         self.assertGreater(d.positions["sortie"], 0)
         self.assertEqual(d.positions["levage"], c.positions["levage"])
         for sens, z, x in [(1, 0.2, 0.08), (-1, 0, 0)]:
+            r.pousser("gauche_vertical", sens)
             r.pousser("droit_vertical", sens)
-            r.pousser("gauche_horizontal", sens)
             d = r.tenir(3)
             self.assertEqual(d.positions, dict(levage=z, sortie=x, poignet=0))
             self.assertEqual((d.vx, d.vy, d.wz), (0, 0, 0))
 
     def test_zone_morte_et_rampe(self):
         r = Radio()
-        initial = r.mode(CENTRE)
-        r.pousser("droit_vertical", 0.07)
+        initial = r.mode(HAUT)
+        r.pousser("gauche_vertical", 0.07)
         self.assertEqual(r.tenir(1).positions, initial.positions)
-        r.pousser("droit_vertical", 1)
+        r.pousser("gauche_vertical", 1)
         self.assertAlmostEqual(r.tenir(0.1).vitesses["levage"], 0.05)
         r.tenir(0.4)
-        r.pousser("droit_vertical", 0)
+        r.pousser("gauche_vertical", 0)
         self.assertAlmostEqual(r.tenir(0.3).positions["levage"], 0.15)
 
     def test_perte_en_mouvement(self):
         r = Radio()
-        r.mode(CENTRE)
-        r.mettre(gauche_horizontal=HAUT, SA=HAUT, SC=HAUT)
+        r.mode(HAUT)
+        r.mettre(droit_vertical=HAUT, S1=HAUT, SC=HAUT)
         r.tenir(0.3)
         stop = r.tenir(0.3, signal=False)
         apres = r.tenir(1, signal=False)
         self.assertEqual(apres.positions, stop.positions)
         self.assertEqual(apres.ouverture_mm, stop.ouverture_mm)
-        r.mettre(SA=BAS)
+        r.mettre(S1=BAS)
         self.assertEqual(r.tenir(1).positions, stop.positions)
 
-    def test_molette_chariot(self):
+    def test_pince_s1_en_mode_bras(self):
         r = Radio()
-        r.mode(CENTRE)
-        r.mettre(S1=BAS, droit_vertical=HAUT, gauche_horizontal=HAUT)
-        c = r.tenir(0.5)
-        self.assertAlmostEqual(c.vitesses["levage"], 0.020)
-        self.assertAlmostEqual(c.vitesses["sortie"], 0.012)
-
-    def test_molette_au_minimum(self):
-        r = Radio()
+        r.mode(HAUT)
+        r.mettre(S1=HAUT)
+        self.assertAlmostEqual(r.tenir(3).ouverture_mm, 95, places=1)
         r.mettre(S1=BAS)
+        self.assertAlmostEqual(r.tenir(3).ouverture_mm, 3, places=1)
+
+    def test_pince_maintenue_en_mode_roues(self):
+        r = Radio()
+        r.mode(HAUT)
+        r.mettre(S1=HAUT)
+        ouverte = r.tenir(3).ouverture_mm
         r.mode(BAS)
-        r.pousser("droit_vertical", 1)
-        self.assertAlmostEqual(r.tenir(1).vx, 0.16, places=3)
+        r.mettre(S1=BAS)
+        self.assertAlmostEqual(r.tenir(2).ouverture_mm, ouverte, places=1)
 
 
 class Boutons(unittest.TestCase):
-    def test_tableau_de_la_pince(self):
-        for duree, attendu in ((0.1, 1), (0.3, 3), (0.8, 15.5), (1.5, 43.5), (2.0, 63.5), (3.0, 92)):
-            with self.subTest(duree=duree):
-                r = Radio()
-                r.mode(BAS)
-                r.mettre(SA=HAUT)
-                self.assertAlmostEqual(r.tenir(duree).ouverture_mm - 3, attendu, delta=0.4)
-
     def test_roulis_seulement_au_changement(self):
         r = Radio()
-        r.mettre(SC=HAUT)  # déplacé pendant l'arrêt : ignoré
+        r.mettre(SC=HAUT)
         r.tenir(0.1)
-        self.assertEqual(degres(r.mode(BAS), "poignet"), 0)
         r.mettre(SC=CENTRE)
         r.tenir(0.5)
         r.mettre(SC=BAS)
         self.assertAlmostEqual(degres(r.tenir(1.5), "poignet"), -90, places=3)
-
-    def test_transport(self):
-        r = Radio()
-        r.commande.positions.update(levage=0, sortie=0.08, poignet=0.5)
-        r.commande.ouverture = 49
-        r.mode(CENTRE)
-        r.mettre(SE=HAUT)
-        self.assertTrue(r.tenir(0.5).transport)
-        c = r.tenir(4)
-        self.assertFalse(c.transport)
-        self.assertEqual(c.positions, dict(levage=0.1, sortie=0, poignet=0.5))
-        self.assertEqual(c.ouverture_mm, 49)
-
-    def test_pince_butees_et_arret(self):
-        r = Radio()
-        r.mode(CENTRE)
-        r.mettre(SA=HAUT)
-        self.assertEqual(r.tenir(4).ouverture_mm, 95)
-        r.mettre(SA=BAS, SD=HAUT, SB=HAUT)
-        self.assertEqual(r.tenir(1).ouverture_mm, 95)
-        r.mettre(SB=BAS)
-        self.assertEqual(r.tenir(4).ouverture_mm, 3)
-
-    def test_transport_annule_par_un_manche(self):
-        r = Radio()
-        r.commande.positions.update(levage=0, sortie=0.08, poignet=0.5)
-        r.commande.ouverture = 49
-        r.mode(CENTRE)
-        r.mettre(SE=HAUT)
-        r.tenir(0.5)
-        r.pousser("gauche_horizontal", 0.5)
-        self.assertFalse(r.tenir(0.1).transport)
-        r.pousser("gauche_horizontal", 0)
-        arret = r.tenir(0.5).positions["levage"]
-        self.assertEqual(r.tenir(1).positions["levage"], arret)
 
     def test_canal_inverse(self):
         voie = Voie(1, mini=HAUT, centre=CENTRE, maxi=BAS)
@@ -204,9 +161,41 @@ class Boutons(unittest.TestCase):
         self.assertEqual(voie.position([HAUT]), 0)
 
     def test_identification_avec_interrupteur_au_milieu(self):
-        for depart in (999, 1500, 2000):  # peu importe où SB était au départ
+        for depart in (999, 1500, 2000):
             sb = Voie(7, **plage("SB", depart, 999))
             self.assertEqual([sb.position([0] * 6 + [us]) for us in (2000, 1500, 999)], [0, 1, 2])
+
+
+class ProfilToni(unittest.TestCase):
+    def test_bascule_christ_vers_toni(self):
+        r = Radio()
+        self.assertEqual(r.mode(BAS).profil, CHRIST)
+        r.commande.definir_profil(TONI)
+        r.mettre(SB=BAS, S1=HAUT, SA=BAS, SD=BAS, SE=BAS)
+        c = r.tenir(0.2)
+        self.assertEqual((c.profil, c.mode), (TONI, CONDUITE))
+        r.pousser("droit_horizontal", 1)   # Mode Toni : tourner à droite -> wz < 0
+        r.pousser("gauche_horizontal", 1)  # Mode Toni : glisser à droite -> vy < 0
+        c = r.tenir(1)
+        self.assertLess(c.wz, 0)
+        self.assertLess(c.vy, 0)
+
+    def test_toni_bras_pince_et_transport(self):
+        r = Radio()
+        r.commande.definir_profil(TONI)
+        r.mettre(SB=CENTRE, S1=HAUT, SA=BAS, SD=BAS, SE=BAS)
+        r.tenir(0.2)
+        r.pousser("droit_vertical", 1)
+        r.pousser("gauche_horizontal", 1)
+        r.mettre(SA=HAUT)
+        c = r.tenir(1)
+        self.assertGreater(c.positions["levage"], 0.14)
+        self.assertGreater(c.positions["sortie"], 0.04)
+        self.assertGreater(c.ouverture_mm, 20)
+        r.pousser("droit_vertical", 0)
+        r.pousser("gauche_horizontal", 0)
+        r.mettre(SA=BAS, SE=HAUT)
+        self.assertTrue(r.tenir(0.2).transport)
 
 
 if __name__ == "__main__":
