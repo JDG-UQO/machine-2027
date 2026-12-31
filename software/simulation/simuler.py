@@ -34,10 +34,11 @@ def lisser_les_bords(echantillons):
 
 
 class Simulation:
-    def __init__(self, config, fenetre=True, gpu=False, section=1, profil=CHRIST):
+    def __init__(self, config, fenetre=True, gpu=False, section=1, profil=CHRIST, comm="esp32"):
         self.config = config
         self.carte = charger_carte(config)
         self.profil = profil
+        self.comm = comm
         reglages = config["simulation"]
         self.image = 1 / reglages["images_par_s"]
         self.pas = reglages["pas_par_image"]
@@ -80,11 +81,13 @@ class Simulation:
         self.robot = Robot(entite, config, terrain.depart(section))
         self._recommencer = False
         self._basculer_profil = False
+        self._basculer_comm = False
         self.recommencer()
         if fenetre:
             self.scene.viewer.register_keybinds(
                 Keybind("recommencer", Key.BACKSPACE, callback=lambda: setattr(self, "_recommencer", True)),
                 Keybind("basculer_profil", Key.F1, callback=lambda: setattr(self, "_basculer_profil", True)),
+                Keybind("basculer_comm", Key.F2, callback=lambda: setattr(self, "_basculer_comm", True)),
                 Keybind("plein_ecran", Key.F11, callback=self._plein_ecran))
             # Intercepte Échap avant pyglet pour réinitialiser au lieu de fermer la fenêtre.
             def _intercepter_echap(symbol, modifiers):
@@ -104,6 +107,16 @@ class Simulation:
         if isinstance(liaison, Clavier):
             liaison.definir_profil(self.profil, self.consigne.ouverture_mm)
         print(f"Profil actif : {NOMS_PROFILS[self.profil]}", flush=True)
+
+    def basculer_comm(self, liaison, args):
+        """Bascule F2 entre réception ESP32 (paquets JDG1) et Arduino Mega (texte CRSF)."""
+        self.comm = "mega" if self.comm == "esp32" else "esp32"
+        liaison.fermer()
+        source = "mega" if self.comm == "mega" else ("wifi" if args.source == "wifi" else "usb")
+        nouvelle = ouvrir(source, args, self.config)
+        self.commande.neutre_attendu = True
+        print(f"Communication : {nouvelle.nom}", flush=True)
+        return nouvelle
 
     def recommencer(self):
         self.scene.reset()
@@ -141,7 +154,7 @@ class Simulation:
 
 def choisir_source(args, config):
     """Liaison avec la carte, ou None pour le clavier et la démo."""
-    if args.source in ("usb", "wifi"):
+    if args.source in ("usb", "wifi", "mega"):
         return ouvrir(args.source, args, config)
     if args.source == "auto" and (args.port or ports_usb()):
         print("Carte USB détectée, attente de ses paquets...", flush=True)
@@ -158,8 +171,8 @@ def choisir_source(args, config):
 
 def main():
     options = argparse.ArgumentParser(description="Pilote le robot virtuel avec la radio ou le clavier.")
-    options.add_argument("--source", choices=("auto", "usb", "wifi", "clavier", "demo"), default="auto",
-                         help="auto : carte USB si elle répond, sinon clavier")
+    options.add_argument("--source", choices=("auto", "usb", "wifi", "mega", "clavier", "demo"), default="auto",
+                         help="auto : carte USB si elle répond, sinon clavier ; mega : Arduino Mega texte CRSF")
     ajouter_options(options)
     options.add_argument("--gpu", action="store_true",
                          help="physique sur la carte graphique NVIDIA, AMD ou Apple (rarement plus rapide ici)")
@@ -169,11 +182,12 @@ def main():
     args = options.parse_args()
 
     if args.sans_fenetre and args.source in ("auto", "clavier"):
-        options.error("--sans-fenetre demande --source demo, usb ou wifi : le clavier a besoin de la fenêtre")
+        options.error("--sans-fenetre demande --source demo, usb, wifi ou mega : le clavier a besoin de la fenêtre")
 
     config = charger_config()
     liaison = choisir_source(args, config)
-    simulation = Simulation(config, fenetre=not args.sans_fenetre, gpu=args.gpu, section=args.section)
+    comm = "mega" if args.source == "mega" else "esp32"
+    simulation = Simulation(config, fenetre=not args.sans_fenetre, gpu=args.gpu, section=args.section, comm=comm)
     if liaison is None:
         liaison = (Demo(simulation.carte, simulation.image) if args.source == "demo"
                    else Clavier(simulation.carte, config))
@@ -190,6 +204,9 @@ def main():
             if simulation._basculer_profil:
                 simulation._basculer_profil = False
                 simulation.basculer_profil(liaison)
+            if simulation._basculer_comm:
+                simulation._basculer_comm = False
+                liaison = simulation.basculer_comm(liaison, args)
             consigne = simulation.avancer(liaison.canaux())
             if viewer is not None:
                 simulation.montrer(liaison, images_s)

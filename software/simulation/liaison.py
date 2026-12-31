@@ -8,6 +8,7 @@ Lancé seul, affiche ce qui arrive :  python liaison.py
 """
 
 import argparse
+import re
 import socket
 import struct
 import threading
@@ -20,6 +21,11 @@ MAGIE = b"JDG1"
 PAQUET = struct.Struct("<4sIIHBBhbx16H")
 PERIODE_BONJOUR = 1.0
 VITESSE_USB = 115200
+# Format texte du sketch Arduino Mega : "CH1: 992  CH2: 992  CH3: 992  CH4: 992" (extensible jusqu'à CH16).
+MOTIF_MEGA = re.compile(r"CH(\d+)\s*:\s*(\d+)", re.IGNORECASE)
+# Canaux par défaut (CRSF brut) pour les voies non envoyées par le sketch Mega 4 canaux :
+# CH1..4 au centre (992), SE=0 (1792), SA=0 (192), SB=Conduite (1792), SC=0° (992), SD=0 (192), S1=100% (1792).
+DEFAUT_MEGA = (992, 992, 992, 992, 1792, 192, 1792, 992, 192, 1792, 992, 992, 992, 992, 992, 992)
 # Fabricants des puces USB qu'on trouve sur les cartes Arduino et ESP32.
 FABRICANTS = {0x2341: "Arduino", 0x2A03: "Arduino", 0x1A86: "CH340", 0x10C4: "CP210x",
               0x0403: "FTDI", 0x303A: "Espressif"}
@@ -154,7 +160,7 @@ def ports_usb():
 class LiaisonUsb(Liaison):
     """Essaie chaque port jusqu'à trouver celui qui envoie des paquets ; se reconnecte seule."""
 
-    nom, perdue = "Radio USB", "USB perdu"
+    nom, perdue = "ESP32 USB", "USB perdu"
     ESSAI = 4.0  # s : une Mega redémarre à l'ouverture du port et met 2 s à répondre
 
     def __init__(self, port=None, delai_radio=0.2, delai_carte=0.5):
@@ -188,6 +194,83 @@ class LiaisonUsb(Liaison):
             for paquet in decoupeur.ajouter(prise.read(max(1, prise.in_waiting))):
                 self._recevoir(paquet, port)
                 dernier = time.monotonic()
+
+
+def decoder_ligne_mega(ligne, bruts):
+    """Analyse une ligne texte du sketch Arduino Mega.
+
+    Retourne `(lien, nouveaux_bruts)` ou `None` si la ligne n'est pas reconnue.
+    """
+    texte = ligne.strip()
+    if not texte:
+        return None
+    if "signal perdu" in texte.lower():
+        return False, tuple(bruts)
+    paires = MOTIF_MEGA.findall(texte)
+    if not paires:
+        return None
+    maj = list(bruts)
+    for num, val in paires:
+        idx = int(num) - 1
+        if 0 <= idx < 16:
+            maj[idx] = int(val)
+    return True, tuple(maj)
+
+
+class LiaisonMega(LiaisonUsb):
+    """Réception texte USB (115200 bauds) du sketch Arduino Mega (CH1..CH4 sur changement)."""
+
+    nom, perdue = "Arduino Mega", "Mega perdue"
+    ESSAI = 5.0
+
+    def __init__(self, port=None, delai_radio=0.5, delai_carte=0.5):
+        self._bruts = list(DEFAUT_MEGA)
+        self._connecte = False
+        super().__init__(port, delai_radio, delai_carte)
+
+    def etat(self):
+        if self.probleme and not self._connecte:
+            return self.probleme
+        trame = self.derniere
+        if not self._connecte:
+            return self.absente if trame is None else self.perdue
+        if trame is None:
+            return "en attente du signal"
+        return "OK" if trame.lien else "radio perdue"
+
+    def _recevoir_ligne(self, ligne, port):
+        resultat = decoder_ligne_mega(ligne, self._bruts)
+        if resultat is None:
+            return "pret" in ligne.lower()
+        lien, bruts = resultat
+        self._bruts = list(bruts)
+        self.adresse = port
+        self.recus += 1
+        self.derniere = Trame(
+            time.monotonic(), self.recus, 0, 0, lien, 0, 0, 0,
+            tuple(crsf_vers_us(b) for b in bruts),
+        )
+        return True
+
+    def _lire(self, prise, port):
+        tampon = bytearray()
+        debut = time.monotonic()
+        reconnue = False
+        try:
+            while not self._stop.is_set():
+                octets = prise.read(max(1, prise.in_waiting))
+                if octets:
+                    tampon += octets
+                    while (fin := tampon.find(b"\n")) >= 0:
+                        ligne = bytes(tampon[:fin]).decode("utf-8", errors="ignore")
+                        del tampon[:fin + 1]
+                        if self._recevoir_ligne(ligne, port):
+                            reconnue = True
+                            self._connecte = True
+                elif not reconnue and time.monotonic() - debut >= self.ESSAI:
+                    return
+        finally:
+            self._connecte = False
 
 
 class LiaisonWifi(Liaison):
@@ -242,13 +325,15 @@ def ouvrir(source, args, config):
     delais = reglages["delai_radio_s"], reglages["delai_carte_s"]
     if source == "wifi":
         return LiaisonWifi(args.esp, reglages["port_wifi"], *delais)
+    if source == "mega":
+        return LiaisonMega(args.port, *delais)
     return LiaisonUsb(args.port, *delais)
 
 
 def main():
     from commande import charger_config
     options = argparse.ArgumentParser(description="Affiche les canaux reçus de la carte.")
-    options.add_argument("--source", choices=("usb", "wifi"), default="usb")
+    options.add_argument("--source", choices=("usb", "wifi", "mega"), default="usb")
     options.add_argument("--duree", type=float, default=float("inf"), help="secondes, puis bilan")
     ajouter_options(options)
     args = options.parse_args()

@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from liaison import MAGIE, PAQUET, Decoupeur, Liaison, LiaisonUsb, crc8, decoder
+from liaison import DEFAUT_MEGA, MAGIE, PAQUET, Decoupeur, Liaison, LiaisonMega, LiaisonUsb, crc8, decoder, decoder_ligne_mega
 
 
 def paquet(seq=1, lien=1, age=5, canaux=(992,) * 16):
@@ -126,6 +126,39 @@ class Etats(unittest.TestCase):
             self.liaison._recevoir(paquet(seq=seq), "COM5")
         self.assertEqual((self.liaison.recus, self.liaison.perdus), (4, 2))
         self.assertEqual(self.liaison.derniere.seq, 1)
+
+
+class MegaTexte(unittest.TestCase):
+    def test_decodage_ligne_canaux(self):
+        lien, bruts = decoder_ligne_mega("CH1: 172  CH2: 992  CH3: 1811  CH4: 992\r\n", DEFAUT_MEGA)
+        self.assertTrue(lien)
+        self.assertEqual(bruts[:4], (172, 992, 1811, 992))
+        self.assertEqual(bruts[4:], DEFAUT_MEGA[4:])
+
+    def test_decodage_signal_perdu_et_bruit(self):
+        lien, bruts = decoder_ligne_mega("Signal perdu - En attente...\r\n", DEFAUT_MEGA)
+        self.assertFalse(lien)
+        self.assertEqual(bruts, DEFAUT_MEGA)
+        self.assertIsNone(decoder_ligne_mega("Pret - En attente de donnees sur RX1 (pin 19)...\r\n", DEFAUT_MEGA))
+
+    def test_liaison_mega_reste_active_sans_mouvement(self):
+        class MegaMuette(LiaisonMega):
+            def _ecouter(self):
+                pass
+
+        m = MegaMuette()
+        m._connecte = True
+        self.assertEqual(m.etat(), "en attente du signal")
+        self.assertTrue(m._recevoir_ligne("CH1: 992  CH2: 1811  CH3: 992  CH4: 172", "COM5"))
+        self.assertEqual(m.etat(), "OK")
+        self.assertEqual([round(us) for us in m.canaux()[:4]], [1500, 2012, 1500, 988])
+        # Aucun nouveau paquet pendant 0,6 s (manches immobiles) : la liaison reste OK.
+        time.sleep(0.05)
+        self.assertEqual(m.etat(), "OK")
+        # Signal perdu annoncé par la Mega -> radio perdue.
+        m._recevoir_ligne("Signal perdu - En attente...", "COM5")
+        self.assertEqual(m.etat(), "radio perdue")
+        self.assertIsNone(m.canaux())
 
 
 if __name__ == "__main__":

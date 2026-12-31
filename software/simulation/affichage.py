@@ -15,7 +15,7 @@ from commande import ARRET, BRAS, CONDUITE, NOMS_PROFILS
 COULEURS = {CONDUITE: (72, 165, 255), BRAS: (255, 158, 52), ARRET: (236, 78, 70)}
 BLANC, GRIS, PANNEAU = (240, 243, 247, 255), (158, 168, 180, 255), (16, 19, 24)
 POLICE = ("Ubuntu Sans", "Ubuntu", "Segoe UI", "Helvetica Neue", "DejaVu Sans")
-AIDE = "Échap / Retour arrière : recommencer   ·   F1 : Mode Christ/Toni   ·   Z : vue   ·   F11 : plein écran"
+AIDE = "Échap : reset   ·   F1 : Christ/Toni   ·   F2 : ESP32/Mega   ·   Z : vue   ·   F11 : plein écran"
 
 
 class Camera(ViewerPlugin):
@@ -139,7 +139,7 @@ class Tableau(ViewerPlugin):
         if self.lot is not None and self.compteur % self.PERIODE:
             return
         trame, radio = liaison.derniere, liaison.etat()
-        if trame is not None:
+        if trame is not None and trame.lq > 0:
             radio += f"   ·   qualité {trame.lq} %   ·   {trame.rssi} dBm"
         aide = getattr(liaison, "aide", lambda mode: [])(consigne.mode)
         degres = lambda v: f"{round(math.degrees(v)) + 0:+d}°"
