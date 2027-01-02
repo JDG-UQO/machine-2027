@@ -70,26 +70,31 @@ La souris fait tourner, déplacer et zoomer la caméra. `Z` rétablit la vue, `R
 
 ## Commandes
 
-La radio et le clavier donnent exactement les mêmes ordres au robot.
-
-![Commandes de la T8L en mode Conduite](docs/commande_conduite.jpg)
-
-![Commandes de la T8L en mode Bras](docs/commande_bras.jpg)
+La radio et le clavier donnent exactement les mêmes ordres au robot. Le **Mode Christ** est le mappage retenu, et le simulateur démarre avec.
 
 | Clavier | Radio | Action |
 |---|---|---|
-| `1` `2` `3` | SB | mode Conduite, Bras ou Arrêt |
-| `↑` `↓` | manche droit vertical | Conduite : avancer, reculer. Bras : monter, descendre |
-| `←` `→` | manche droit horizontal | Conduite : tourner |
-| `A` `D` | manche gauche horizontal | Conduite : glisser de côté. Bras : rentrer, sortir la pince |
-| `O` `F` (maintenir) | SA, SD | ouvrir, fermer la pince |
+| `1` `2`, ou `Tab` | SE | mode Roues (SE = 0) ou Bras (SE = 1) |
+| `↑` `↓` | manche droit vertical | Roues : avancer, reculer. Bras : sortir, rentrer la pince |
+| `←` `→` | manche droit horizontal | Roues : glisser de côté |
+| `A` `D` | manche gauche horizontal | Roues : tourner |
+| `W` `S` | manche gauche vertical | Bras : monter, descendre |
+| `O` `F` (maintenir) | S1 | Bras : ouvrir, fermer la pince |
 | `Q` `E` | SC | poignet à −90°, 0° ou +90° |
-| `T` | SE | pose de transport : pince rentrée, levage à mi-hauteur |
-| `+` `−` | S1 | vitesse, de 20 à 100 % |
 
-- Après un changement de mode ou une perte de signal, le robot attend que les manches reviennent au centre.
+**Mode Roues :** mêmes commandes et même sens de chaque roue que le programme du robot, [`roue.ino`](../test/roue/README.md). Le robot fait un seul mouvement à la fois, celui du manche le plus poussé, car ses quatre moteurs partagent le même signal STEP. Les vitesses et les accélérations du simulateur restent provisoires (`config.toml`).
+
+- Après un changement de mode ou une perte de signal, le robot attend que les manches reviennent au centre. En mode Roues, le manche gauche vertical ne compte pas.
 - Si la radio ou la carte se tait, le robot s'arrête.
 - Une roue dans la rivière immobilise le robot jusqu'à `Retour arrière`, comme le veut le règlement.
+
+### Mode Toni
+
+L'ancien mappage reste disponible avec `F1`. Il peut combiner les mouvements des roues, ce que le robot ne fait pas.
+
+![Commandes de la T8L en Mode Toni, conduite](docs/commande_conduite.jpg)
+
+![Commandes de la T8L en Mode Toni, bras](docs/commande_bras.jpg)
 
 ## Brancher la radio
 

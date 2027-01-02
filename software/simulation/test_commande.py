@@ -80,10 +80,44 @@ class Modes(unittest.TestCase):
         r = Radio()
         r.mode(BAS)
         r.pousser("droit_horizontal", 1)   # transiter à droite -> vy < 0
+        self.assertLess(r.tenir(1).vy, 0)
+        r.pousser("droit_horizontal", 0)
         r.pousser("gauche_horizontal", 1)  # tourner à droite -> wz < 0
-        c = r.tenir(1)
-        self.assertLess(c.vy, 0)
+        self.assertLess(r.tenir(1).wz, 0)
+
+    def test_un_seul_mouvement_a_la_fois(self):
+        """Mêmes priorités que appliquerCommandeRoues() dans software/test/roue/roue.ino."""
+        for avance, lateral, rotation, attendu in [
+                (1, 0.5, 0.5, "vx"), (0.5, 1, 0.5, "vy"), (0.5, 0.5, 1, "wz"),
+                (1, 1, 1, "vx"), (1, 0, 1, "vx"), (0, 1, 1, "vy"), (-1, 0.5, 0, "vx")]:
+            r = Radio()
+            r.mode(BAS)
+            r.pousser("droit_vertical", avance)
+            r.pousser("droit_horizontal", lateral)
+            r.pousser("gauche_horizontal", rotation)
+            c = r.tenir(1)
+            self.assertEqual([a for a in ("vx", "vy", "wz") if getattr(c, a)], [attendu])
+
+    def test_changement_de_mouvement_sans_melange(self):
+        r = Radio()
+        r.mode(BAS)
+        r.pousser("droit_vertical", 1)
+        r.tenir(1)
+        r.pousser("droit_vertical", 0)
+        r.pousser("gauche_horizontal", 1)
+        for _ in range(50):
+            c = r.tenir(DT)
+            self.assertLessEqual(sum(v != 0 for v in (c.vx, c.vy, c.wz)), 1)
         self.assertLess(c.wz, 0)
+
+    def test_manche_gauche_vertical_ignore_en_mode_roues(self):
+        r = Radio()
+        r.pousser("gauche_vertical", -1)
+        r.mode(HAUT)
+        self.assertTrue(r.tenir(0.1).neutre_attendu)  # il commande l'élévateur en mode Bras
+        self.assertFalse(r.mode(BAS).neutre_attendu)
+        r.pousser("droit_vertical", 1)
+        self.assertAlmostEqual(r.tenir(1).vx, 0.8, places=3)
 
 
 class Chariot(unittest.TestCase):

@@ -50,7 +50,10 @@ Defi-Machine-2027/
 ├── 📁 hardware/         → Électronique, schémas et PCB
 ├── 📁 mechanical/       → CAO et conception mécanique
 ├── 📁 software/         → Code source de la machine
-├── 📁 tests/            → Tests et procédures de validation
+│   ├── 📁 main/         → Programme final du robot (encore vide)
+│   ├── 📁 test/         → Programmes d'essai, un dossier par sous-système
+│   └── 📁 simulation/   → Simulateur du robot
+├── 📁 tests/            → Procédures et résultats de validation
 ├── 📁 resources/        → Ressources utiles
 │
 └── 📄 README.md
@@ -117,7 +120,7 @@ Les tests permettent notamment d'évaluer :
 - ✅ La compatibilité entre les sous-systèmes
 - ✅ La conformité aux exigences du défi
 
-Les procédures, programmes et résultats peuvent être regroupés dans :
+Les programmes d'essai sont dans [`/software/test`](./software/test). Les procédures et résultats peuvent être regroupés dans :
 
 ```text
 /tests

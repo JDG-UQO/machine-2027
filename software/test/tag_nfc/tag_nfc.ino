@@ -10,8 +10,8 @@
  * PN532       Arduino Mega
  * VCC      -> 5V (si compatible)
  * GND      -> GND
- * TXD      -> RX1 (Pin 19)
- * RXD      -> TX1 (Pin 18)
+ * TXD      -> RX3 (Pin 15)
+ * RXD      -> TX3 (Pin 14)
  *
  * Switch 1 : OFF
  * Switch 2 : OFF
@@ -34,7 +34,7 @@
 #include <string.h>
 
 // Communication HSU
-PN532_HSU pn532hsu(Serial1);
+PN532_HSU pn532hsu(Serial3);
 PN532 nfc(pn532hsu);
 
 // Broches des LED
@@ -100,7 +100,7 @@ void afficherUID(const uint8_t* uid,
 void setup() {
 
     Serial.begin(115200);
-    Serial1.begin(115200);
+    Serial3.begin(115200);
 
     pinMode(LED_ROUGE, OUTPUT);
     pinMode(LED_VERTE, OUTPUT);

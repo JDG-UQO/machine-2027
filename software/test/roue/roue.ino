@@ -19,12 +19,7 @@
       - Manche Droit Y (CH2)  : avancer / reculer
       - Manche Droit X (CH1)  : glisser (transiter) gauche / droite
       - Manche Gauche X (CH4) : tourner sur place gauche / droite
-      - Droit Y + Droit X     : diagonales
-    SE (CH5) = 1 -> Mode BRAS (reserve pour plus tard, les roues s'arretent)
-      - Manche Gauche Y (CH3) : elevateur (levage)
-      - Manche Droit Y (CH2)  : extension (sortie)
-      - SC (CH8)              : poignet (-90 / 0 / +90 deg)
-      - S1 (CH10)             : pince
+    SE (CH5) = 1 -> Roues a l'arret
 
   Securites (identiques a la simulation) :
     - Perte de signal radio (> 500 ms sans trame) -> arret immediat.
@@ -71,8 +66,6 @@ const float ACCEL_RPM_S = 200.0f; // acceleration en tr/min par seconde
 
 // ---------- Reglages manches (Mode Christ, repris de config.toml) ----------
 const float ZONE_MORTE = 0.08f; // 8 % autour du centre
-const float SEUIL_DIAGONALE =
-    0.45f; // ratio min entre X et Y pour activer une diagonale
 
 // ============================================================================
 //  2. MAPPAGE DES CANAUX T8L (repris de software/simulation/config.toml)
@@ -108,12 +101,6 @@ struct Voie {
     return constrain(c, 0.0f, 1.0f);
   }
 
-  // 0, 1 ou 2 pour un interrupteur 3 positions (ex. SC)
-  int position(const uint16_t *canauxCrsf) const {
-    int p = (int)(course(canauxCrsf) * 3.0f);
-    return (p > 2) ? 2 : p;
-  }
-
   bool actif(const uint16_t *canauxCrsf) const {
     return course(canauxCrsf) > 0.5f;
   }
@@ -121,14 +108,9 @@ struct Voie {
 
 // Plages mesurees sur la RadioMaster T8L de l'equipe (config.toml)
 const Voie VOIE_DROIT_H = {1, 988, 1500, 2012}; // CH1 : glisser G/D
-const Voie VOIE_DROIT_V = {2, 991, 1500,
-                           2009}; // CH2 : avancer/reculer (ou extension bras)
-const Voie VOIE_GAUCHE_V = {3, 988, 1500, 2012}; // CH3 : elevateur bras
+const Voie VOIE_DROIT_V = {2, 991, 1500, 2009};  // CH2 : avancer/reculer
 const Voie VOIE_GAUCHE_H = {4, 990, 1500, 2010}; // CH4 : tourner G/D
-const Voie VOIE_SE = {5, 2000, 1500,
-                      999}; // CH5 : 0 = Roues, 1 = Bras (inverse)
-const Voie VOIE_SC = {8, 1000, 1500, 2000};  // CH8 : poignet (-90 / 0 / +90)
-const Voie VOIE_S1 = {10, 1000, 1500, 2000}; // CH10 : pince
+const Voie VOIE_SE = {5, 2000, 1500, 999}; // CH5 : 0 = Roues, 1 = Arret (inverse)
 
 float appliquerZoneMorte(float course) {
   float depassement = fabsf(course) - ZONE_MORTE;
@@ -170,19 +152,14 @@ void setRoues(int avg, int avd, int arg, int ard) {
   portEXIT_CRITICAL(&verrou);
 }
 
-void avancer() { setRoues(-1, -1, 1, 1); }
-void reculer() { setRoues(1, 1, -1, -1); }
-void tournerGauche() { setRoues(1, 1, 1, 1); }
-void tournerDroite() { setRoues(-1, -1, -1, -1); }
-void glisserGauche() { setRoues(-1, 1, 1, -1); }
-void glisserDroite() { setRoues(1, -1, -1, 1); }
-/* void diagonaleGauche() { setRoues(0, 1, 1, 0); }
-void diagonaleDroite() { setRoues(1, 0, 0, 1); }
-void diagonaleArriereGauche() { setRoues(-1, 0, 0, -1); }
-void diagonaleArriereDroite() { setRoues(0, -1, -1, 0); }
-void courbeGauche() { setRoues(0, 1, 0, 1); }
-void courbeDroite() { setRoues(1, 0, 1, 0); }*/
-void arreter() { setRoues(0, 0, 0, 0); }
+//                               avg avd arg ard
+void avancer()       { setRoues( -1,  -1,  1,  1); }
+void reculer()       { setRoues(1, 1, -1, -1); }
+void tournerGauche() { setRoues(1,  1, 1,  1); }
+void tournerDroite() { setRoues( -1, -1,  -1, -1); }
+void glisserGauche() { setRoues(-1,  1,  1, -1); }
+void glisserDroite() { setRoues( 1, -1, -1,  1); }
+void arreter()       { setRoues( 0,  0,  0,  0); }
 
 void gererMoteurs(void *) {
   int64_t maintenant = esp_timer_get_time();
@@ -291,26 +268,6 @@ const char *appliquerCommandeRoues(float avance, float lateral,
     }
   }
 
-  // Diagonales si avance et lateral sont tous les deux bien engages
-  float maxTrans = max(aAv, aLat);
-  if (aAv >= SEUIL_DIAGONALE * maxTrans && aLat >= SEUIL_DIAGONALE * maxTrans) {
-    if (avance > 0.0f && lateral > 0.0f) {
-      diagonaleDroite();
-      return "Diag avant-droite";
-    }
-    if (avance > 0.0f && lateral < 0.0f) {
-      diagonaleGauche();
-      return "Diag avant-gauche";
-    }
-    if (avance < 0.0f && lateral > 0.0f) {
-      diagonaleArriereDroite();
-      return "Diag arriere-droite";
-    } else {
-      diagonaleArriereGauche();
-      return "Diag arriere-gauche";
-    }
-  }
-
   // Deplacement principal : avant/arriere ou glissement lateral
   if (aAv >= aLat) {
     if (avance > 0.0f) {
@@ -332,35 +289,10 @@ const char *appliquerCommandeRoues(float avance, float lateral,
 }
 
 // ============================================================================
-//  4. EMPLACEMENT RESERVE POUR LE BRAS (a completer plus tard)
+//  4. LOGIQUE MODE CHRIST & RECEPTION RADIO (CRSF sur RX2)
 // ============================================================================
 
-void initBras() {
-  // TODO : initialiser ici les broches / servos / moteurs du bras et de la
-  // pince
-}
-
-void arreterBras() {
-  // TODO : couper ou maintenir en position les actionneurs du bras en securite
-}
-
-// levage     : Manche Gauche Y (CH3), -1.0 a +1.0
-// extension  : Manche Droit Y  (CH2), -1.0 a +1.0
-// poignetPos : SC (CH8), 0 (-90 deg), 1 (0 deg), 2 (+90 deg)
-// pince      : S1 (CH10), 0.0 (fermee) a 1.0 (ouverte)
-void gererBras(float levage, float extension, int poignetPos, float pince) {
-  // TODO : piloter l'elevateur, l'extension, le poignet et la pince.
-  (void)levage;
-  (void)extension;
-  (void)poignetPos;
-  (void)pince;
-}
-
-// ============================================================================
-//  5. LOGIQUE MODE CHRIST & RECEPTION RADIO (CRSF sur RX2)
-// ============================================================================
-
-enum ModeRobot { MODE_ARRET, MODE_ROUES, MODE_BRAS };
+enum ModeRobot { MODE_ARRET, MODE_ROUES };
 
 DecodeurCrsf crsf;
 bool dejaRecu = false;
@@ -371,14 +303,7 @@ bool neutreAttendu = true;
 const char *derniereAction = "Arret";
 
 const char *nomMode(int m) {
-  switch (m) {
-  case MODE_ROUES:
-    return "ROUES";
-  case MODE_BRAS:
-    return "BRAS";
-  default:
-    return "ARRET";
-  }
+  return (m == MODE_ROUES) ? "ROUES" : "ARRET";
 }
 
 void lireRadio() {
@@ -396,57 +321,49 @@ void mettreAJourRobot() {
   const bool signal =
       dejaRecu && (maintenant - derniersCanauxMs <= DELAI_RADIO_MS);
 
-  ModeRobot nouveauMode = MODE_ARRET;
-  if (signal) {
-    nouveauMode = VOIE_SE.actif(crsf.canaux) ? MODE_BRAS : MODE_ROUES;
-  }
+  // Les roues ne sont actives qu'avec du signal et SE = 0
+  const ModeRobot nouveauMode =
+      (signal && !VOIE_SE.actif(crsf.canaux)) ? MODE_ROUES : MODE_ARRET;
 
   // Changement de mode ou perte de signal -> arret + attente du neutre
   if (nouveauMode != modeActuel) {
     modeActuel = nouveauMode;
     neutreAttendu = true;
     arreter();
-    arreterBras();
     derniereAction = "Arret (changement mode)";
   }
 
   if (!signal) {
     arreter();
-    arreterBras();
     derniereAction = "Arret (pas de signal)";
     return;
   }
 
-  // Lecture des 4 manches avec zone morte
+  if (modeActuel == MODE_ARRET) {
+    arreter();
+    derniereAction = "Arret (SE = 1)";
+    return;
+  }
+
+  // Lecture des 3 axes utiles avec zone morte
   float droitV = appliquerZoneMorte(VOIE_DROIT_V.axe(crsf.canaux));
   float droitH = appliquerZoneMorte(VOIE_DROIT_H.axe(crsf.canaux));
-  float gaucheV = appliquerZoneMorte(VOIE_GAUCHE_V.axe(crsf.canaux));
   float gaucheH = appliquerZoneMorte(VOIE_GAUCHE_H.axe(crsf.canaux));
 
-  // Regle de securite : tous les manches doivent passer par le neutre apres un
+  // Regle de securite : ces axes doivent passer par le neutre apres un
   // changement de mode
-  if (droitV == 0.0f && droitH == 0.0f && gaucheV == 0.0f && gaucheH == 0.0f) {
+  if (droitV == 0.0f && droitH == 0.0f && gaucheH == 0.0f) {
     neutreAttendu = false;
   }
 
   if (neutreAttendu) {
     arreter();
-    arreterBras();
     derniereAction = "Attente neutre";
     return;
   }
 
-  if (modeActuel == MODE_ROUES) {
-    arreterBras();
-    // Mode Christ - Roues : Droit Y avance, Droit X glisse, Gauche X tourne
-    derniereAction = appliquerCommandeRoues(droitV, droitH, gaucheH);
-  } else if (modeActuel == MODE_BRAS) {
-    arreter();
-    derniereAction = "Mode bras (roues a l'arret)";
-
-    gererBras(gaucheV, droitV, VOIE_SC.position(crsf.canaux),
-              VOIE_S1.course(crsf.canaux));
-  }
+  // Mode Christ - Roues : Droit Y avance, Droit X glisse, Gauche X tourne
+  derniereAction = appliquerCommandeRoues(droitV, droitH, gaucheH);
 }
 
 void afficherEtat() {
@@ -483,7 +400,7 @@ void afficherEtat() {
 }
 
 // ============================================================================
-//  6. PROGRAMME PRINCIPAL
+//  5. PROGRAMME PRINCIPAL
 // ============================================================================
 
 void setup() {
@@ -494,7 +411,6 @@ void setup() {
   Serial2.begin(CRSF_BAUD, SERIAL_8N1, RX2_PIN, TX2_PIN);
 
   initMoteurs();
-  initBras();
 
   Serial.println(
       "Pret : Test roues mecanum + RadioMaster T8L (Mode Christ sur RX2)");

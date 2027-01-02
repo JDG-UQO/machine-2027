@@ -4,6 +4,7 @@ Deux profils de pilotage commutables à la volée (F1 dans le simulateur) :
 - Mode Christ (par défaut) : SE = 0 Roues / SE = 1 Bras, S1 = pince,
   Roues : Droit Y avance, Droit X transiter, Gauche X tourner ;
   Bras  : Gauche Y élévateur, Droit Y extension.
+  Un seul mouvement des roues à la fois, comme dans software/test/roue/roue.ino.
 - Mode Toni (commandes d'origine) : SB = Conduite / Bras / Arrêt, S1 = vitesse 20–100 %,
   SA/SD = pince, SE = pose de transport, SC = poignet ;
   Conduite : Droit Y avance, Droit X tourner, Gauche X transiter ;
@@ -174,7 +175,9 @@ class Commande:
             axes = {a: self._vitesse_manche(self.carte[a].axe(canaux)) for a in AXES}
             if self.profil == TONI:
                 molette += (1 - self.molette_min) * self.carte["S1"].course(canaux)
-            if not any(axes.values()):
+            # En Mode Christ, le manche gauche vertical ne sert pas aux roues : sa position ne compte pas.
+            ignore = "gauche_vertical" if self.profil == CHRIST and mode == CONDUITE else None
+            if not any(v for a, v in axes.items() if a != ignore):
                 self.neutre_attendu = False  # règle 2
             if self.neutre_attendu or mode == ARRET:
                 axes = dict.fromkeys(AXES, 0.0)
@@ -220,9 +223,24 @@ class Commande:
             if self.profil == TONI:
                 voulu = (axes["droit_vertical"], -axes["gauche_horizontal"], -axes["droit_horizontal"])
             else:
-                voulu = (axes["droit_vertical"], -axes["droit_horizontal"], -axes["gauche_horizontal"])
+                voulu = self._un_seul_mouvement(
+                    axes["droit_vertical"], -axes["droit_horizontal"], -axes["gauche_horizontal"])
         for i, maxi in enumerate(self.base_max):
             self.base[i] = _vers(self.base[i], voulu[i] * molette * maxi, maxi * dt / self.rampe)
+
+    def _un_seul_mouvement(self, avance, lateral, rotation):
+        """Garde le manche le plus poussé, comme appliquerCommandeRoues() dans roue.ino.
+
+        STEP est commun aux quatre roues du robot : il ne peut pas combiner deux mouvements.
+        À égalité, avancer passe avant glisser, et glisser avant tourner.
+        """
+        if abs(rotation) > max(abs(avance), abs(lateral)):
+            choix = 2
+        else:
+            choix = 0 if abs(avance) >= abs(lateral) else 1
+        if any(v for i, v in enumerate(self.base) if i != choix):
+            return 0.0, 0.0, 0.0  # le mouvement précédent doit d'abord s'arrêter
+        return tuple(v if i == choix else 0.0 for i, v in enumerate((avance, lateral, rotation)))
 
     def _avancer_bras(self, axes, molette, dt):
         voulu = dict.fromkeys(ARTICULATIONS, 0.0)
